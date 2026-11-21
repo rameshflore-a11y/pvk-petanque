@@ -15,7 +15,7 @@
   <link rel="icon" type="image/png" href="icon-192.png"/>
   <title>Pétanque Vetri Kazhagam</title>
   <link rel="manifest" href="manifest.json"/>
-  <link rel="stylesheet" href="style.css?v=63"/>
+  <link rel="stylesheet" href="style.css?v=64"/>
 </head>
 <body>
 
@@ -662,14 +662,19 @@
           <div id="scoreListe"></div>
           <div class="card mt-16">
             <div class="section-title mb-8">➕ Nouvelle partie</div>
-            <input type="text" id="scNomA" class="fin-search" maxlength="60" placeholder="Équipe 1 (ex : Bala &amp; Vijay)"/>
-            <input type="text" id="scNomB" class="fin-search" maxlength="60" placeholder="Équipe 2 (ex : Kumar &amp; Anand)"/>
+            <p class="pf-note mb-8">Touchez <b>Éq. 1</b> ou <b>Éq. 2</b> pour chaque joueur (touchez à nouveau pour l'enlever). Les noms comptent pour le 🏆 classement.</p>
+            <div id="scCompte" class="tir-compteur"></div>
+            <div id="scJoueurs"></div>
+            <div class="tir-ajout">
+              <input type="text" id="scInvite" class="fin-search" placeholder="Ajouter un invité (prénom)" maxlength="40" onkeydown="if(event.key==='Enter')scAjouterInvite()"/>
+              <button class="btn-outline" onclick="scAjouterInvite()">➕ Ajouter</button>
+            </div>
             <select id="scBut" class="fin-search">
               <option value="13">Partie en 13 points (jusqu'à 3 joueurs par équipe)</option>
               <option value="15">Partie en 15 points (plus de 3 joueurs par équipe)</option>
             </select>
             <button class="btn-primary btn-full" onclick="nouvellePartie()">🔴 Lancer la partie</button>
-            <p class="pf-note">Astuce : après un tirage, le bouton « 🔴 Score en direct » crée les parties avec les équipes tirées.</p>
+            <p class="pf-note">Astuce : après un 🎲 tirage, le bouton « 🔴 Score en direct » crée les parties automatiquement.</p>
           </div>
         </div>
       </div>
@@ -842,7 +847,7 @@
 })();
 function decouvrirDemo(){ try { sessionStorage.setItem('pvk_demo', '1'); } catch (e) {} location.href = location.pathname + '?demo'; }
 </script>
-<script src="app.js?v=70"></script>
+<script src="app.js?v=71"></script>
 <script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function(){});</script>
 </body>
 </html>

@@ -1906,6 +1906,7 @@ function renderScore() {
     c.innerHTML = l.length ? l.slice().reverse().map(carteMatch).join('') : '<p class="vide">Aucune partie ce soir pour le moment. Lancez-en une ci-dessous 👇</p>';
   });
   demarrerScoreTimer();
+  chargerJoueursScore();
 }
 // Mise à jour toutes les 5 s quand la page Score ou l'accueil est affiché
 function demarrerScoreTimer() {
@@ -1935,13 +1936,59 @@ function creerPartie(eqA, eqB, but) {
   return db.ref(cheminMatchs()).push({ eqA: eqA, eqB: eqB, but: but === 15 ? 15 : 13, ts: Date.now(),
     par: ((currentUser.prenom || '') + ' ' + (currentUser.nom || '')).trim().slice(0, 79) || 'Adhérent' });
 }
+// Joueurs choisis pour une nouvelle partie : { id, nom, eq: null|'A'|'B', invite, vient }
+let scJoueurs = [], scJoueursCharges = false;
+function chargerJoueursScore() {
+  if (scJoueursCharges) { afficherJoueursScore(); return; }
+  fbList('annuaire', function(list) {
+    if (list === null) return;
+    scJoueursCharges = true;
+    scJoueurs = list.filter(u => u.actif && (u.prenom || u.nom))
+      .map(u => ({ id: u.id, nom: ((u.prenom || '') + ' ' + (u.nom || '')).trim(), eq: null, invite: false }))
+      .sort((a, b) => a.nom.localeCompare(b.nom)).concat(scJoueurs.filter(j => j.invite));
+    afficherJoueursScore();
+    chargerPresences(function(p) {
+      if (!p) return;
+      scJoueurs.forEach(j => j.vient = !!p[j.id]);
+      scJoueurs.sort((a, b) => (b.vient ? 1 : 0) - (a.vient ? 1 : 0) || (a.invite ? 1 : 0) - (b.invite ? 1 : 0) || a.nom.localeCompare(b.nom));
+      afficherJoueursScore();
+    });
+  });
+}
+function afficherJoueursScore() {
+  const c = document.getElementById('scJoueurs'); if (!c) return;
+  c.innerHTML = scJoueurs.length ? scJoueurs.map((j, i) => `
+    <div class="tir-joueur${j.eq ? ' present' : ''}">
+      <div class="tir-nom">${escapeHtml(j.nom)}${j.invite ? ' <span class="tir-invite">invité</span>' : ''}${j.vient ? ' <span class="tir-vient">✋ vient ce soir</span>' : ''}</div>
+      <div class="tir-postes">
+        <button class="tir-poste sc-eqA${j.eq === 'A' ? ' actif' : ''}" onclick="scChoisirEquipe(${i},'A')">Éq. 1</button>
+        <button class="tir-poste sc-eqB${j.eq === 'B' ? ' actif' : ''}" onclick="scChoisirEquipe(${i},'B')">Éq. 2</button>
+      </div>
+    </div>`).join('') : '<p class="vide">⏳ Chargement des adhérents…</p>';
+  const nA = scJoueurs.filter(j => j.eq === 'A').length, nB = scJoueurs.filter(j => j.eq === 'B').length;
+  document.getElementById('scCompte').innerHTML = `<span class="${nA ? 'ok' : ''}">Équipe 1 : ${nA}</span><span class="${nB ? 'ok' : ''}">Équipe 2 : ${nB}</span>`;
+}
+function scChoisirEquipe(i, eq) {
+  const j = scJoueurs[i]; if (!j) return;
+  j.eq = j.eq === eq ? null : eq; afficherJoueursScore();
+  // Plus de 3 joueurs dans une équipe → partie en 15 points
+  const nA = scJoueurs.filter(x => x.eq === 'A').length, nB = scJoueurs.filter(x => x.eq === 'B').length;
+  document.getElementById('scBut').value = Math.max(nA, nB) > 3 ? '15' : '13';
+}
+function scAjouterInvite() {
+  const champ = document.getElementById('scInvite'), nom = champ.value.trim().slice(0, 40);
+  if (!nom) { showToast('✏️ Tapez le prénom de l\'invité'); return; }
+  scJoueurs.push({ id: 'inv' + Date.now(), nom: nom, eq: null, invite: true });
+  champ.value = ''; afficherJoueursScore();
+}
 function nouvellePartie() {
   if (!db || !peutScorer()) return;
-  const a = document.getElementById('scNomA').value.trim().slice(0, 60) || 'Équipe 1';
-  const b = document.getElementById('scNomB').value.trim().slice(0, 60) || 'Équipe 2';
-  creerPartie({ nom: a }, { nom: b }, +document.getElementById('scBut').value).then(function() {
-    document.getElementById('scNomA').value = ''; document.getElementById('scNomB').value = '';
-    showToast('🔴 Partie lancée !'); matchsSig = ''; renderScore();
+  const A = scJoueurs.filter(j => j.eq === 'A'), B = scJoueurs.filter(j => j.eq === 'B');
+  if (!A.length || !B.length) { showToast('⚠️ Choisissez au moins un joueur dans chaque équipe'); return; }
+  const eq = l => ({ nom: 'Équipe ' + (String(l[0].nom).split(' ')[0]), joueurs: l.map(j => String(j.nom).slice(0, 60)) });
+  creerPartie(eq(A), eq(B), +document.getElementById('scBut').value).then(function() {
+    scJoueurs = scJoueurs.filter(j => !j.invite); scJoueurs.forEach(j => j.eq = null); afficherJoueursScore();
+    showToast('🔴 Partie lancée !'); matchsSig = ''; renderScore(); window.scrollTo({ top: 0, behavior: 'smooth' });
   }).catch(() => showToast('⚠️ Refusé par Firebase : les règles doivent être mises à jour (matchs)'));
 }
 function scoreDepuisTirage() {
