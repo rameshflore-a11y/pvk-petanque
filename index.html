@@ -15,7 +15,7 @@
   <link rel="icon" type="image/png" href="icon-192.png"/>
   <title>Pétanque Vetri Kazhagam</title>
   <link rel="manifest" href="manifest.json"/>
-  <link rel="stylesheet" href="style.css?v=64"/>
+  <link rel="stylesheet" href="style.css?v=69"/>
 </head>
 <body>
 
@@ -662,7 +662,7 @@
           <div id="scoreListe"></div>
           <div class="card mt-16">
             <div class="section-title mb-8">➕ Nouvelle partie</div>
-            <p class="pf-note mb-8">Touchez <b>Éq. 1</b> ou <b>Éq. 2</b> pour chaque joueur (touchez à nouveau pour l'enlever). Les noms comptent pour le 🏆 classement.</p>
+            <p class="pf-note mb-8">Touchez <b>Éq. 1</b> ou <b>Éq. 2</b> pour chaque joueur, <b>en commençant par le tireur</b> : il donne son prénom à l'équipe. Touchez à nouveau pour enlever. Les noms comptent pour le 🏆 classement.</p>
             <div id="scCompte" class="tir-compteur"></div>
             <div id="scJoueurs"></div>
             <div class="tir-ajout">
@@ -847,7 +847,7 @@
 })();
 function decouvrirDemo(){ try { sessionStorage.setItem('pvk_demo', '1'); } catch (e) {} location.href = location.pathname + '?demo'; }
 </script>
-<script src="app.js?v=71"></script>
+<script src="app.js?v=77"></script>
 <script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function(){});</script>
 </body>
 </html>

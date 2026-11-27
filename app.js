@@ -1361,6 +1361,9 @@ function tirageLancer() {
       candidates[Math.floor(Math.random() * candidates.length)][cle].push(joueur);
     });
   });
+  // Les équipes qui jouent ensemble (1 contre 2, 3 contre 4…) ont le même nombre de joueurs quand c'est possible
+  const taille = e => 1 + e.demis.length + e.pointeurs.length;
+  equipes.sort((a, b) => taille(b) - taille(a));
   tirEquipes = equipes;
   afficherResultatTirage();
 }
@@ -1380,7 +1383,7 @@ function afficherResultatTirage() {
   document.getElementById('tirResultat').innerHTML =
     `<div class="section-title">Résultat du tirage</div>` +
     (inegal ? '<p class="pf-note mb-8">Le nombre de joueurs ne tombe pas juste : certaines équipes ont un joueur de plus.</p>' : '') +
-    `<div class="tir-grille">` + tirEquipes.map((e, i) => `
+    `<div class="tir-grille">` + tirEquipes.map((e, i) => (i % 2 === 0 && i + 1 < tirEquipes.length ? `<div class="tir-match">⚔️ Partie ${i / 2 + 1} : Équipe ${i + 1} contre Équipe ${i + 2} · ${tailles[i]} contre ${tailles[i + 1]}</div>` : '') + `
       <div class="card tir-equipe">
         <div class="tir-titre">Équipe ${i + 1}</div>
         ${ligne('Tireur', [e.tireur], 'tireur')}${ligne('Demi', e.demis, 'demi')}${ligne('Pointeur', e.pointeurs, 'pointeur')}
@@ -1886,6 +1889,8 @@ function carteMatch(m) {
   return `<div class="card match-card${e.fini ? ' fini' : ''}">
     <div class="sc-statut">${e.fini ? '✅ Partie terminée' : `<span class="live-dot"></span> En cours · mène ${e.menes.length + 1} · en ${e.but} points`}</div>
     <div class="sc-duel">${cote('A', nA, e.A, joueursTxt(m.eqA))}<div class="sc-vs">–</div>${cote('B', nB, e.B, joueursTxt(m.eqB))}</div>
+    ${e.fini ? `<button class="btn-primary btn-full sc-rejouer" onclick="rejouerPartie('${m.id}')">🔁 Rejouer avec les mêmes équipes</button>`
+      : (ajoutOuvert === m.id ? panneauAjoutJoueur(m) : `<button class="btn-outline btn-full sc-ajout-btn" onclick="ouvrirAjoutJoueur('${m.id}')">➕ Ajouter un joueur</button>`)}
     <div class="sc-actions">
       ${e.menes.length ? `<button class="btn-outline" onclick="annulerMene('${m.id}')">↩️ Annuler la dernière mène</button>` : ''}
       <a class="btn-primary" href="https://wa.me/?text=${encodeURIComponent(wa)}" target="_blank" rel="noopener">📤 WhatsApp</a>
@@ -1955,22 +1960,25 @@ function chargerJoueursScore() {
     });
   });
 }
+function premierScore(eq) { return scJoueurs.filter(j => j.eq === eq).sort((a, b) => (a.ordre || 0) - (b.ordre || 0))[0]; }
 function afficherJoueursScore() {
   const c = document.getElementById('scJoueurs'); if (!c) return;
   c.innerHTML = scJoueurs.length ? scJoueurs.map((j, i) => `
     <div class="tir-joueur${j.eq ? ' present' : ''}">
-      <div class="tir-nom">${escapeHtml(j.nom)}${j.invite ? ' <span class="tir-invite">invité</span>' : ''}${j.vient ? ' <span class="tir-vient">✋ vient ce soir</span>' : ''}</div>
+      <div class="tir-nom">${escapeHtml(j.nom)}${j.invite ? ' <span class="tir-invite">invité</span>' : ''}${j.vient ? ' <span class="tir-vient">✋ vient ce soir</span>' : ''}${j.eq && j === premierScore(j.eq) ? ' <span class="sc-tireur">🎯 tireur</span>' : ''}</div>
       <div class="tir-postes">
         <button class="tir-poste sc-eqA${j.eq === 'A' ? ' actif' : ''}" onclick="scChoisirEquipe(${i},'A')">Éq. 1</button>
         <button class="tir-poste sc-eqB${j.eq === 'B' ? ' actif' : ''}" onclick="scChoisirEquipe(${i},'B')">Éq. 2</button>
       </div>
     </div>`).join('') : '<p class="vide">⏳ Chargement des adhérents…</p>';
   const nA = scJoueurs.filter(j => j.eq === 'A').length, nB = scJoueurs.filter(j => j.eq === 'B').length;
-  document.getElementById('scCompte').innerHTML = `<span class="${nA ? 'ok' : ''}">Équipe 1 : ${nA}</span><span class="${nB ? 'ok' : ''}">Équipe 2 : ${nB}</span>`;
+  const inegal = nA && nB && nA !== nB;
+  document.getElementById('scCompte').innerHTML = `<span class="${nA ? (inegal ? 'ko' : 'ok') : ''}">Équipe 1 : ${nA}</span><span class="${nB ? (inegal ? 'ko' : 'ok') : ''}">Équipe 2 : ${nB}</span>` +
+    (inegal ? `<span class="ko">⚠️ Équipes inégales : ${nA} contre ${nB}</span>` : '');
 }
 function scChoisirEquipe(i, eq) {
   const j = scJoueurs[i]; if (!j) return;
-  j.eq = j.eq === eq ? null : eq; afficherJoueursScore();
+  j.eq = j.eq === eq ? null : eq; j.ordre = Date.now() + Math.random(); afficherJoueursScore();
   // Plus de 3 joueurs dans une équipe → partie en 15 points
   const nA = scJoueurs.filter(x => x.eq === 'A').length, nB = scJoueurs.filter(x => x.eq === 'B').length;
   document.getElementById('scBut').value = Math.max(nA, nB) > 3 ? '15' : '13';
@@ -1983,12 +1991,57 @@ function scAjouterInvite() {
 }
 function nouvellePartie() {
   if (!db || !peutScorer()) return;
-  const A = scJoueurs.filter(j => j.eq === 'A'), B = scJoueurs.filter(j => j.eq === 'B');
+  const parOrdre = (a, b) => (a.ordre || 0) - (b.ordre || 0);   // le premier choisi = le tireur
+  const A = scJoueurs.filter(j => j.eq === 'A').sort(parOrdre), B = scJoueurs.filter(j => j.eq === 'B').sort(parOrdre);
   if (!A.length || !B.length) { showToast('⚠️ Choisissez au moins un joueur dans chaque équipe'); return; }
+  if (A.length !== B.length && !confirm(`Les équipes n'ont pas le même nombre de joueurs (${A.length} contre ${B.length}).\nLancer la partie quand même ?`)) return;
   const eq = l => ({ nom: 'Équipe ' + (String(l[0].nom).split(' ')[0]), joueurs: l.map(j => String(j.nom).slice(0, 60)) });
   creerPartie(eq(A), eq(B), +document.getElementById('scBut').value).then(function() {
     scJoueurs = scJoueurs.filter(j => !j.invite); scJoueurs.forEach(j => j.eq = null); afficherJoueursScore();
     showToast('🔴 Partie lancée !'); matchsSig = ''; renderScore(); window.scrollTo({ top: 0, behavior: 'smooth' });
+  }).catch(() => showToast('⚠️ Refusé par Firebase : les règles doivent être mises à jour (matchs)'));
+}
+// Ajouter un joueur en cours de partie
+let ajoutOuvert = null;
+function ouvrirAjoutJoueur(id) { ajoutOuvert = id; matchsSig = ''; chargerJoueursScore(); renderScore(); }
+function fermerAjoutJoueur() { ajoutOuvert = null; matchsSig = ''; renderScore(); }
+function panneauAjoutJoueur(m) {
+  const dedans = new Set([].concat((m.eqA || {}).joueurs || [], (m.eqB || {}).joueurs || []).map(n => String(n).toLowerCase()));
+  const dispo = scJoueurs.filter(j => !j.invite && !dedans.has(String(j.nom).toLowerCase()));
+  const nA = escapeHtml((m.eqA || {}).nom || 'Équipe 1'), nB = escapeHtml((m.eqB || {}).nom || 'Équipe 2');
+  return `<div class="sc-ajout">
+    <div class="sc-ajout-titre">➕ Ajouter un joueur</div>
+    <select id="ajSel-${m.id}" class="fin-search"><option value="">— Choisir un membre —</option>${dispo.map(j => `<option>${escapeHtml(j.nom)}</option>`).join('')}</select>
+    <input type="text" id="ajInv-${m.id}" class="fin-search" maxlength="40" placeholder="… ou un invité (prénom)"/>
+    <div class="sc-ajout-btns">
+      <button class="btn-primary" onclick="ajouterJoueurPartie('${m.id}','A')">→ ${nA}</button>
+      <button class="btn-primary sc-b" onclick="ajouterJoueurPartie('${m.id}','B')">→ ${nB}</button>
+    </div>
+    <button class="btn-outline btn-full" onclick="fermerAjoutJoueur()">Annuler</button>
+  </div>`;
+}
+function ajouterJoueurPartie(id, eq) {
+  const m = (matchsCache || []).find(x => x.id === id); if (!m || !db || !peutScorer()) return;
+  const sel = document.getElementById('ajSel-' + id), inv = document.getElementById('ajInv-' + id);
+  const nom = ((inv && inv.value.trim()) || (sel && sel.value) || '').slice(0, 60);
+  if (!nom) { showToast('✏️ Choisissez un membre ou tapez le prénom d\'un invité'); return; }
+  const cle = eq === 'A' ? 'eqA' : 'eqB';
+  const joueurs = ((m[cle] || {}).joueurs || []).slice();
+  if ([].concat((m.eqA || {}).joueurs || [], (m.eqB || {}).joueurs || []).some(n => String(n).toLowerCase() === nom.toLowerCase())) { showToast('⚠️ Ce joueur est déjà dans la partie'); return; }
+  joueurs.push(nom);
+  const maj = {}; const base = cheminMatchs() + '/' + id + '/';
+  maj[base + cle + '/joueurs'] = joueurs;
+  const autre = ((m[eq === 'A' ? 'eqB' : 'eqA'] || {}).joueurs || []).length;
+  if ((+m.but || SCORE_GAGNANT) === 13 && Math.max(joueurs.length, autre) > 3 && confirm('Plus de 3 joueurs dans une équipe : passer la partie en 15 points ?')) maj[base + 'but'] = 15;
+  db.ref().update(maj).then(function() {
+    showToast('✅ ' + nom + ' ajouté à ' + ((m[cle] || {}).nom || 'l\'équipe')); ajoutOuvert = null; matchsSig = ''; renderScore();
+  }).catch(() => showToast('⚠️ Ajout impossible'));
+}
+function rejouerPartie(id) {
+  const m = (matchsCache || []).find(x => x.id === id); if (!m || !db || !peutScorer()) return;
+  const copie = eq => ({ nom: (eq && eq.nom) || 'Équipe', joueurs: (eq && Array.isArray(eq.joueurs)) ? eq.joueurs.slice() : [] });
+  creerPartie(copie(m.eqA), copie(m.eqB), +m.but || SCORE_GAGNANT).then(function() {
+    showToast('🔁 Nouvelle partie, mêmes équipes !'); matchsSig = ''; renderScore(); window.scrollTo({ top: 0, behavior: 'smooth' });
   }).catch(() => showToast('⚠️ Refusé par Firebase : les règles doivent être mises à jour (matchs)'));
 }
 function scoreDepuisTirage() {
@@ -2094,11 +2147,11 @@ function afficherClassement(liste) {
     `<div class="podium-place p${i + 1}"><div class="podium-med">${med[i]}</div><div class="podium-nom">${escapeHtml(liste[i].nom)}</div><div class="podium-pts">${liste[i].pts} pts</div><div class="podium-socle">${i + 1}</div></div>`).join('') + '</div>';
   let rang = 0, prec = null;
   document.getElementById('classTableau').innerHTML = `<div class="card class-card"><table class="class-table">
-    <thead><tr><th>#</th><th class="g">Joueur</th><th>Pts</th><th>J</th><th>V</th><th>D</th><th>+/−</th></tr></thead><tbody>` +
+    <thead><tr><th>#</th><th class="g">Joueur</th><th>Points</th><th>Joués</th><th>Gagnés</th><th>Perdus</th><th>Écart</th></tr></thead><tbody>` +
     liste.map((p, i) => {
       if (!prec || p.pts !== prec.pts || p.v !== prec.v || p.diff !== prec.diff) rang = i + 1; prec = p;
       return `<tr class="${cleJoueur(p.nom) === moi ? 'moi' : ''}"><td>${rang <= 3 ? med[rang - 1] : rang}</td><td class="g">${escapeHtml(p.nom)}</td><td class="pts">${p.pts}</td><td>${p.j}</td><td>${p.v}</td><td>${p.d}</td><td>${p.diff > 0 ? '+' : ''}${p.diff}</td></tr>`;
-    }).join('') + `</tbody></table><p class="class-legende">J joués · V victoires · D défaites · +/− points marqués moins encaissés</p></div>`;
+    }).join('') + `</tbody></table><p class="class-legende">Écart = points marqués moins points encaissés (sert à départager les égalités)</p></div>`;
 }
 
 // L'admin enregistre le podium (top 10) du mois en cours et du mois précédent
