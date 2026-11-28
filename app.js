@@ -39,12 +39,34 @@ function ficheAnnuaire(u) {
   return { prenom: u.prenom || '', nom: u.nom || '', tel: u.tel || '', fonction: u.fonction || 'Membre' };
 }
 // Lire une liste Firebase (news, agenda, annuaire) — callback(null) si refusé / hors ligne
+// ----- Alias des membres (annuaire/<uid>/alias, écrit par l'admin) -----
+// Le nom complet reste la référence (classement, parties) ; l'alias ne sert qu'à l'affichage.
+const ALIAS = { uid: {}, nom: {} };
+function normNom(n) { return String(n || '').trim().replace(/\s+/g, ' ').toLowerCase(); }
+function majAlias(list) {
+  ALIAS.uid = {}; ALIAS.nom = {};
+  (list || []).forEach(u => { const a = String(u.alias || '').trim(); if (!a) return;
+    ALIAS.uid[u.id] = a; ALIAS.nom[normNom((u.prenom || '') + ' ' + (u.nom || ''))] = a; });
+}
+function aff(nom) { return ALIAS.nom[normNom(nom)] || nom; }
+function chargerAlias(cb) { if (!db || !currentUser || !canAccess('membres')) { if (cb) cb(); return; } fbList('annuaire', function() { if (cb) cb(); }); }
+function prenomEquipe(nom) { const a = ALIAS.nom[normNom(nom)]; return a || String(nom || '').split(' ')[0]; }
+function adminAlias(uid, nomComplet) {
+  if (!db || !currentUser || currentUser.role !== 'admin') return;
+  const a = prompt('Alias de ' + nomComplet + ' (laisser vide pour enlever) :', ALIAS.uid[uid] || '');
+  if (a === null) return;
+  const v = a.trim().slice(0, 40);
+  db.ref('annuaire/' + uid + '/alias').set(v || null).then(function() {
+    showToast(v ? '🏷️ Alias enregistré : ' + v : '🏷️ Alias supprimé'); chargerAlias(renderAdmin);
+  }).catch(() => showToast('⚠️ Enregistrement impossible'));
+}
 function fbList(path, callback) {
   if (!db) { callback(null); return; }
   db.ref(path).once('value')
     .then(function(snap) {
       var list = [];
       snap.forEach(function(child) { var v = child.val() || {}; v.id = child.key; list.push(v); });
+      if (path === 'annuaire') majAlias(list);
       callback(list);
     })
     .catch(function(e) { console.warn(path + ':', e.message); callback(null); });
@@ -557,6 +579,7 @@ function enterApp() {
   document.getElementById('page-login').classList.add('hidden');
   document.getElementById('app').classList.remove('hidden');
   updateSidebar();
+  chargerAlias(function() { if (currentPage === 'accueil') renderPresence(); });
   showPage('accueil');
   suivreVisites();
 }
@@ -1306,7 +1329,7 @@ function afficherJoueursTirage() {
   const c = document.getElementById('tirJoueurs');
   c.innerHTML = tirJoueurs.length ? tirJoueurs.map((j, i) => `
     <div class="tir-joueur${j.poste ? ' present' : ''}">
-      <div class="tir-nom">${escapeHtml(j.nom)}${j.invite ? ' <span class="tir-invite">invité</span>' : ''}${j.vient ? ' <span class="tir-vient">✋ vient ce soir</span>' : ''}</div>
+      <div class="tir-nom">${escapeHtml(aff(j.nom))}${j.invite ? ' <span class="tir-invite">invité</span>' : ''}${j.vient ? ' <span class="tir-vient">✋ vient ce soir</span>' : ''}</div>
       <div class="tir-postes">
         ${POSTES.map(p => `<button class="tir-poste ${p.id}${j.poste === p.id ? ' actif' : ''}" aria-pressed="${j.poste === p.id}" onclick="tirageChoisirPoste(${i}, '${p.id}')">${p.nom}</button>`).join('')}
       </div>
@@ -1371,15 +1394,15 @@ function tirageLancer() {
 function texteTirage() {
   const d = new Date().toLocaleDateString('fr-FR', { weekday:'long', day:'numeric', month:'long' });
   return '🎲 Tirage PVK — ' + d + '\n\n' + tirEquipes.map((e, i) =>
-    'Équipe ' + (i + 1) + ' : Tireur ' + e.tireur.nom +
-    (e.demis.length ? ' · Demi ' + e.demis.map(j => j.nom).join(', ') : '') +
-    (e.pointeurs.length ? ' · Pointeur ' + e.pointeurs.map(j => j.nom).join(', ') : '')).join('\n');
+    'Équipe ' + (i + 1) + ' : Tireur ' + aff(e.tireur.nom) +
+    (e.demis.length ? ' · Demi ' + e.demis.map(j => aff(j.nom)).join(', ') : '') +
+    (e.pointeurs.length ? ' · Pointeur ' + e.pointeurs.map(j => aff(j.nom)).join(', ') : '')).join('\n');
 }
 function afficherResultatTirage() {
   if (!tirEquipes) return;
   const tailles = tirEquipes.map(e => 1 + e.demis.length + e.pointeurs.length);
   const inegal = Math.max(...tailles) !== Math.min(...tailles);
-  const ligne = (label, liste, cls) => liste.length ? `<div class="tir-ligne"><span class="tir-poste ${cls} actif">${label}</span><span>${liste.map(j => escapeHtml(j.nom)).join(', ')}</span></div>` : '';
+  const ligne = (label, liste, cls) => liste.length ? `<div class="tir-ligne"><span class="tir-poste ${cls} actif">${label}</span><span>${liste.map(j => escapeHtml(aff(j.nom))).join(', ')}</span></div>` : '';
   document.getElementById('tirResultat').innerHTML =
     `<div class="section-title">Résultat du tirage</div>` +
     (inegal ? '<p class="pf-note mb-8">Le nombre de joueurs ne tombe pas juste : certaines équipes ont un joueur de plus.</p>' : '') +
@@ -1877,7 +1900,7 @@ function etatMatch(m) {
   const fini = A >= but || B >= but;
   return { A: A, B: B, but: but, menes: menes, fini: fini, gagnant: fini ? (A > B ? 'A' : 'B') : null };
 }
-function joueursTxt(eq) { return (eq && Array.isArray(eq.joueurs) && eq.joueurs.length) ? eq.joueurs.map(escapeHtml).join(', ') : ''; }
+function joueursTxt(eq) { return (eq && Array.isArray(eq.joueurs) && eq.joueurs.length) ? eq.joueurs.map(n => escapeHtml(aff(n))).join(', ') : ''; }
 
 function carteMatch(m) {
   const e = etatMatch(m), nA = escapeHtml((m.eqA || {}).nom || 'Équipe 1'), nB = escapeHtml((m.eqB || {}).nom || 'Équipe 2');
@@ -1965,7 +1988,7 @@ function afficherJoueursScore() {
   const c = document.getElementById('scJoueurs'); if (!c) return;
   c.innerHTML = scJoueurs.length ? scJoueurs.map((j, i) => `
     <div class="tir-joueur${j.eq ? ' present' : ''}">
-      <div class="tir-nom">${escapeHtml(j.nom)}${j.invite ? ' <span class="tir-invite">invité</span>' : ''}${j.vient ? ' <span class="tir-vient">✋ vient ce soir</span>' : ''}${j.eq && j === premierScore(j.eq) ? ' <span class="sc-tireur">🎯 tireur</span>' : ''}</div>
+      <div class="tir-nom">${escapeHtml(aff(j.nom))}${j.invite ? ' <span class="tir-invite">invité</span>' : ''}${j.vient ? ' <span class="tir-vient">✋ vient ce soir</span>' : ''}${j.eq && j === premierScore(j.eq) ? ' <span class="sc-tireur">🎯 tireur</span>' : ''}</div>
       <div class="tir-postes">
         <button class="tir-poste sc-eqA${j.eq === 'A' ? ' actif' : ''}" onclick="scChoisirEquipe(${i},'A')">Éq. 1</button>
         <button class="tir-poste sc-eqB${j.eq === 'B' ? ' actif' : ''}" onclick="scChoisirEquipe(${i},'B')">Éq. 2</button>
@@ -1995,7 +2018,7 @@ function nouvellePartie() {
   const A = scJoueurs.filter(j => j.eq === 'A').sort(parOrdre), B = scJoueurs.filter(j => j.eq === 'B').sort(parOrdre);
   if (!A.length || !B.length) { showToast('⚠️ Choisissez au moins un joueur dans chaque équipe'); return; }
   if (A.length !== B.length && !confirm(`Les équipes n'ont pas le même nombre de joueurs (${A.length} contre ${B.length}).\nLancer la partie quand même ?`)) return;
-  const eq = l => ({ nom: 'Équipe ' + (String(l[0].nom).split(' ')[0]), joueurs: l.map(j => String(j.nom).slice(0, 60)) });
+  const eq = l => ({ nom: 'Équipe ' + prenomEquipe(l[0].nom), joueurs: l.map(j => String(j.nom).slice(0, 60)) });
   creerPartie(eq(A), eq(B), +document.getElementById('scBut').value).then(function() {
     scJoueurs = scJoueurs.filter(j => !j.invite); scJoueurs.forEach(j => j.eq = null); afficherJoueursScore();
     showToast('🔴 Partie lancée !'); matchsSig = ''; renderScore(); window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -2011,7 +2034,7 @@ function panneauAjoutJoueur(m) {
   const nA = escapeHtml((m.eqA || {}).nom || 'Équipe 1'), nB = escapeHtml((m.eqB || {}).nom || 'Équipe 2');
   return `<div class="sc-ajout">
     <div class="sc-ajout-titre">➕ Ajouter un joueur</div>
-    <select id="ajSel-${m.id}" class="fin-search"><option value="">— Choisir un membre —</option>${dispo.map(j => `<option>${escapeHtml(j.nom)}</option>`).join('')}</select>
+    <select id="ajSel-${m.id}" class="fin-search"><option value="">— Choisir un membre —</option>${dispo.map(j => `<option value="${escapeHtml(j.nom)}">${escapeHtml(aff(j.nom))}</option>`).join('')}</select>
     <input type="text" id="ajInv-${m.id}" class="fin-search" maxlength="40" placeholder="… ou un invité (prénom)"/>
     <div class="sc-ajout-btns">
       <button class="btn-primary" onclick="ajouterJoueurPartie('${m.id}','A')">→ ${nA}</button>
@@ -2046,7 +2069,7 @@ function rejouerPartie(id) {
 }
 function scoreDepuisTirage() {
   if (!tirEquipes || tirEquipes.length < 2 || !db) return;
-  const eq = (e, i) => ({ nom: 'Équipe ' + (String(e.tireur.nom || '').split(' ')[0] || (i + 1)), joueurs: [e.tireur].concat(e.demis, e.pointeurs).map(j => String(j.nom || '').slice(0, 60)) });
+  const eq = (e, i) => ({ nom: 'Équipe ' + (prenomEquipe(e.tireur.nom) || (i + 1)), joueurs: [e.tireur].concat(e.demis, e.pointeurs).map(j => String(j.nom || '').slice(0, 60)) });
   const parties = [];
   const taille = e => 1 + e.demis.length + e.pointeurs.length;   // plus de 3 joueurs par équipe → partie en 15 points
   for (let i = 0; i + 1 < tirEquipes.length; i += 2) parties.push(creerPartie(eq(tirEquipes[i], i), eq(tirEquipes[i + 1], i + 1), Math.max(taille(tirEquipes[i]), taille(tirEquipes[i + 1])) > 3 ? 15 : 13));
@@ -2112,6 +2135,7 @@ function calculerClassement(matchsParJour, mois) {
 }
 
 function renderClassement() {
+  if (!Object.keys(ALIAS.nom).length && !renderClassement.alias) { renderClassement.alias = 1; chargerAlias(renderClassement); return; }
   const ok = peutScorer();
   document.getElementById('classementAccessMsg').classList.toggle('hidden', ok);
   document.getElementById('classementContenu').classList.toggle('hidden', !ok);
@@ -2131,7 +2155,7 @@ function renderClassement() {
     if (prec && prec.length) {
       const med = ['🥇','🥈','🥉'];
       document.getElementById('classPrecedent').innerHTML = `<div class="card mt-16"><div class="section-title mb-8">📅 Podium de ${nomMois(moisPrec)}</div>` +
-        prec.slice(0, 3).map((p, i) => `<div class="class-prec"><span>${med[i]} ${escapeHtml(p.nom)}</span><b>${p.pts} pts</b></div>`).join('') + '</div>';
+        prec.slice(0, 3).map((p, i) => `<div class="class-prec"><span>${med[i]} ${escapeHtml(aff(p.nom))}</span><b>${p.pts} pts</b></div>`).join('') + '</div>';
     }
   }).catch(function() { document.getElementById('classTableau').innerHTML = '<p class="vide">Classement indisponible (connexion ?).</p>'; });
 }
@@ -2144,13 +2168,13 @@ function afficherClassement(liste) {
   }
   const med = ['🥇','🥈','🥉'], ordre = [1, 0, 2];
   document.getElementById('classPodium').innerHTML = '<div class="podium">' + ordre.filter(i => liste[i]).map(i =>
-    `<div class="podium-place p${i + 1}"><div class="podium-med">${med[i]}</div><div class="podium-nom">${escapeHtml(liste[i].nom)}</div><div class="podium-pts">${liste[i].pts} pts</div><div class="podium-socle">${i + 1}</div></div>`).join('') + '</div>';
+    `<div class="podium-place p${i + 1}"><div class="podium-med">${med[i]}</div><div class="podium-nom">${escapeHtml(aff(liste[i].nom))}</div><div class="podium-pts">${liste[i].pts} pts</div><div class="podium-socle">${i + 1}</div></div>`).join('') + '</div>';
   let rang = 0, prec = null;
   document.getElementById('classTableau').innerHTML = `<div class="card class-card"><table class="class-table">
     <thead><tr><th>#</th><th class="g">Joueur</th><th>Points</th><th>Joués</th><th>Gagnés</th><th>Perdus</th><th>Écart</th></tr></thead><tbody>` +
     liste.map((p, i) => {
       if (!prec || p.pts !== prec.pts || p.v !== prec.v || p.diff !== prec.diff) rang = i + 1; prec = p;
-      return `<tr class="${cleJoueur(p.nom) === moi ? 'moi' : ''}"><td>${rang <= 3 ? med[rang - 1] : rang}</td><td class="g">${escapeHtml(p.nom)}</td><td class="pts">${p.pts}</td><td>${p.j}</td><td>${p.v}</td><td>${p.d}</td><td>${p.diff > 0 ? '+' : ''}${p.diff}</td></tr>`;
+      return `<tr class="${cleJoueur(p.nom) === moi ? 'moi' : ''}"><td>${rang <= 3 ? med[rang - 1] : rang}</td><td class="g">${escapeHtml(aff(p.nom))}</td><td class="pts">${p.pts}</td><td>${p.j}</td><td>${p.v}</td><td>${p.d}</td><td>${p.diff > 0 ? '+' : ''}${p.diff}</td></tr>`;
     }).join('') + `</tbody></table><p class="class-legende">Écart = points marqués moins points encaissés (sert à départager les égalités)</p></div>`;
 }
 
@@ -2362,7 +2386,7 @@ function renderPresence() {
     const moi = !!p[currentUser.id];
     c.innerHTML = `
       <div class="pres-compte"><span class="pres-nb">${liste.length}</span> joueur${liste.length > 1 ? 's' : ''} ${liste.length > 1 ? 'viennent' : 'vient'} ce soir</div>
-      ${liste.length ? `<div class="pres-noms">${liste.map(x => `<span class="pres-nom${x.uid === currentUser.id ? ' moi' : ''}">${escapeHtml(x.nom || '')}</span>`).join('')}</div>`
+      ${liste.length ? `<div class="pres-noms">${liste.map(x => `<span class="pres-nom${x.uid === currentUser.id ? ' moi' : ''}">${escapeHtml(ALIAS.uid[x.uid] || x.nom || '')}</span>`).join('')}</div>`
                      : '<p class="pf-note">Personne pour l\'instant. Soyez le premier !</p>'}
       <button class="${moi ? 'btn-outline' : 'btn-primary'} btn-full mt-8" onclick="basculerPresence()">${moi ? 'Finalement, je ne viens pas' : '✋ Je viens ce soir'}</button>`;
   });
@@ -2544,7 +2568,7 @@ function filterMembres() {
   const q = (document.getElementById('membreSearch')?.value||'').toLowerCase();
   let users = annuaireCache.slice();
   if (membreFilter === 'bureau') users = users.filter(u => BUREAU_FONCTIONS.includes(u.fonction||''));
-  if (q) users = users.filter(u => `${u.prenom} ${u.nom} ${u.fonction||''}`.toLowerCase().includes(q));
+  if (q) users = users.filter(u => `${u.prenom} ${u.nom} ${u.alias||''} ${u.fonction||''}`.toLowerCase().includes(q));
   users.sort((a,b) => {
     const ai = BUREAU_FONCTIONS.indexOf(a.fonction||''), bi = BUREAU_FONCTIONS.indexOf(b.fonction||'');
     if (ai !== -1 && bi === -1) return -1;
@@ -2564,7 +2588,7 @@ function buildMembreCard(u) {
     <div class="mdc-header">
       <div class="mdc-avatar ${isBureau?'gold':''}">${initials(u.prenom, u.nom)}</div>
       <div class="mdc-identity">
-        <div class="mdc-name">${escapeHtml(u.prenom||'')} ${escapeHtml(u.nom||'')}</div>
+        <div class="mdc-name">${u.alias ? `${escapeHtml(u.alias)} <span class="mdc-vrai-nom">${escapeHtml(u.prenom||'')} ${escapeHtml(u.nom||'')}</span>` : `${escapeHtml(u.prenom||'')} ${escapeHtml(u.nom||'')}`}</div>
       </div>
     </div>
     ${tel ? `<div class="mdc-contacts">
@@ -2770,6 +2794,7 @@ function supprimerMateriel(id) {
 }
 
 function renderAdminWithUsers(users) {
+  if (!renderAdminWithUsers.alias) { renderAdminWithUsers.alias = 1; chargerAlias(function() { renderAdminWithUsers(users); }); }
   renderStatsConnexions();
   var actifs  = users.filter(function(u){ return isAbonnementActif(u); });
   var expires = users.filter(function(u){ return !isAbonnementActif(u); });
@@ -2785,11 +2810,12 @@ function renderAdminWithUsers(users) {
     return '<div class="admin-member">' +
       '<div class="admin-avatar">' + initials(u.prenom, u.nom) + '</div>' +
       '<div class="admin-member-info">' +
-        '<div class="admin-member-name">' + u.prenom + ' ' + u.nom + '</div>' +
+        '<div class="admin-member-name">' + escapeHtml(u.prenom + ' ' + u.nom) + (ALIAS.uid[u.id] ? ' <span class="alias-tag">🏷️ ' + escapeHtml(ALIAS.uid[u.id]) + '</span>' : '') + '</div>' +
         '<div class="admin-member-email">' + (u.tel ? '📞 ' + u.tel : '') + (u.email ? (u.tel ? ' · ' : '') + u.email : '') + '</div>' +
       '</div>' +
       '<span class="admin-badge ' + (ok?'actif':'expire') + '">' + (ok?'Actif':'Inactif') + '</span>' +
       '<div class="admin-actions">' +
+        '<button class="admin-btn" title="Alias" onclick="adminAlias(\'' + u.id + '\', \'' + escapeHtml((u.prenom + ' ' + u.nom).replace(/'/g, '’')) + '\')">🏷️</button>' +
         (!ok ? '<button class="admin-btn valid" title="Valider" onclick="adminValidate(\'' + u.id + '\')">✓</button>'
              : (u.role !== 'admin' ? '<button class="admin-btn pause" title="Désactiver" onclick="adminDesactiver(\'' + u.id + '\')">⏸</button>' : '')) +
         (u.role !== 'admin' ? '<button class="admin-btn del" onclick="adminDelete(\'' + u.id + '\')">✕</button>' : '') +
