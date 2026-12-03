@@ -1246,3 +1246,12 @@ body.fete-noel .fete-deco span { animation-name:neige; top:-30px; bottom:auto; }
 /* Alias */
 .alias-tag { display:inline-block; font-size:.7rem; font-weight:800; background:#FEF3C7; color:#92400E; border-radius:999px; padding:1px 8px; margin-left:4px; }
 .mdc-vrai-nom { display:block; font-size:.75rem; font-weight:500; color:var(--text-muted); }
+
+.sc-retrait { display:flex; flex-direction:column; gap:8px; margin-bottom:12px; }
+.sc-retrait-eq { display:flex; flex-wrap:wrap; gap:6px; align-items:center; font-size:.8rem; }
+.sc-retrait-eq b { flex-basis:100%; font-size:.78rem; color:var(--text-muted); }
+.sc-retrait-j { border:1px solid var(--border); background:var(--card); color:var(--text); border-radius:999px; padding:6px 10px; font-size:.82rem; cursor:pointer; }
+.sc-retrait-j span { color:#DC2626; font-weight:800; margin-left:2px; }
+
+.fusion summary { font-weight:800; font-size:.85rem; cursor:pointer; color:var(--text-muted); }
+.fusion-l { display:block; font-size:.78rem; font-weight:700; color:var(--text-muted); margin-top:6px; }

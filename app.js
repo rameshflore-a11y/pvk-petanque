@@ -1913,7 +1913,7 @@ function carteMatch(m) {
     <div class="sc-statut">${e.fini ? '✅ Partie terminée' : `<span class="live-dot"></span> En cours · mène ${e.menes.length + 1} · en ${e.but} points`}</div>
     <div class="sc-duel">${cote('A', nA, e.A, joueursTxt(m.eqA))}<div class="sc-vs">–</div>${cote('B', nB, e.B, joueursTxt(m.eqB))}</div>
     ${e.fini ? `<button class="btn-primary btn-full sc-rejouer" onclick="rejouerPartie('${m.id}')">🔁 Rejouer avec les mêmes équipes</button>`
-      : (ajoutOuvert === m.id ? panneauAjoutJoueur(m) : `<button class="btn-outline btn-full sc-ajout-btn" onclick="ouvrirAjoutJoueur('${m.id}')">➕ Ajouter un joueur</button>`)}
+      : (ajoutOuvert === m.id ? panneauAjoutJoueur(m) : `<button class="btn-outline btn-full sc-ajout-btn" onclick="ouvrirAjoutJoueur('${m.id}')">👥 Ajouter / retirer un joueur</button>`)}
     <div class="sc-actions">
       ${e.menes.length ? `<button class="btn-outline" onclick="annulerMene('${m.id}')">↩️ Annuler la dernière mène</button>` : ''}
       <a class="btn-primary" href="https://wa.me/?text=${encodeURIComponent(wa)}" target="_blank" rel="noopener">📤 WhatsApp</a>
@@ -2033,6 +2033,10 @@ function panneauAjoutJoueur(m) {
   const dispo = scJoueurs.filter(j => !j.invite && !dedans.has(String(j.nom).toLowerCase()));
   const nA = escapeHtml((m.eqA || {}).nom || 'Équipe 1'), nB = escapeHtml((m.eqB || {}).nom || 'Équipe 2');
   return `<div class="sc-ajout">
+    <div class="sc-ajout-titre">➖ Retirer un joueur</div>
+    <div class="sc-retrait">${['A','B'].map(q => { const e = m[q === 'A' ? 'eqA' : 'eqB'] || {}; const l = e.joueurs || [];
+      return `<div class="sc-retrait-eq"><b>${escapeHtml(e.nom || ('Équipe ' + (q === 'A' ? 1 : 2)))}</b>${l.map((n, k) =>
+        `<button class="sc-retrait-j" onclick="retirerJoueurPartie('${m.id}','${q}',${k})">${escapeHtml(aff(n))} <span>✕</span></button>`).join('')}</div>`; }).join('')}</div>
     <div class="sc-ajout-titre">➕ Ajouter un joueur</div>
     <select id="ajSel-${m.id}" class="fin-search"><option value="">— Choisir un membre —</option>${dispo.map(j => `<option value="${escapeHtml(j.nom)}">${escapeHtml(aff(j.nom))}</option>`).join('')}</select>
     <input type="text" id="ajInv-${m.id}" class="fin-search" maxlength="40" placeholder="… ou un invité (prénom)"/>
@@ -2040,7 +2044,7 @@ function panneauAjoutJoueur(m) {
       <button class="btn-primary" onclick="ajouterJoueurPartie('${m.id}','A')">→ ${nA}</button>
       <button class="btn-primary sc-b" onclick="ajouterJoueurPartie('${m.id}','B')">→ ${nB}</button>
     </div>
-    <button class="btn-outline btn-full" onclick="fermerAjoutJoueur()">Annuler</button>
+    <button class="btn-outline btn-full" onclick="fermerAjoutJoueur()">Fermer</button>
   </div>`;
 }
 function ajouterJoueurPartie(id, eq) {
@@ -2059,6 +2063,23 @@ function ajouterJoueurPartie(id, eq) {
   db.ref().update(maj).then(function() {
     showToast('✅ ' + nom + ' ajouté à ' + ((m[cle] || {}).nom || 'l\'équipe')); ajoutOuvert = null; matchsSig = ''; renderScore();
   }).catch(() => showToast('⚠️ Ajout impossible'));
+}
+function retirerJoueurPartie(id, eq, k) {
+  const m = (matchsCache || []).find(x => x.id === id); if (!m || !db || !peutScorer()) return;
+  const cle = eq === 'A' ? 'eqA' : 'eqB', joueurs = ((m[cle] || {}).joueurs || []).slice(), nom = joueurs[k];
+  if (nom === undefined) return;
+  if (joueurs.length <= 1) { showToast('⚠️ Une équipe doit garder au moins un joueur'); return; }
+  if (!confirm('Retirer ' + aff(nom) + ' de la partie ?\nIl ne recevra pas de points pour cette partie.')) return;
+  joueurs.splice(k, 1);
+  const maj = {}, base = cheminMatchs() + '/' + id + '/';
+  maj[base + cle + '/joueurs'] = joueurs;
+  // Si le tireur (premier joueur) part, l'équipe prend le prénom du suivant
+  if (k === 0 && /^Équipe /.test((m[cle] || {}).nom || '')) maj[base + cle + '/nom'] = 'Équipe ' + prenomEquipe(joueurs[0]);
+  const autre = ((m[eq === 'A' ? 'eqB' : 'eqA'] || {}).joueurs || []).length;
+  if ((+m.but || SCORE_GAGNANT) === 15 && Math.max(joueurs.length, autre) <= 3 && confirm('Plus personne au-delà de 3 joueurs : repasser la partie en 13 points ?')) maj[base + 'but'] = 13;
+  db.ref().update(maj).then(function() {
+    showToast('➖ ' + aff(nom) + ' retiré de la partie'); matchsSig = ''; renderScore();
+  }).catch(() => showToast('⚠️ Retrait impossible'));
 }
 function rejouerPartie(id) {
   const m = (matchsCache || []).find(x => x.id === id); if (!m || !db || !peutScorer()) return;
@@ -2160,7 +2181,37 @@ function renderClassement() {
   }).catch(function() { document.getElementById('classTableau').innerHTML = '<p class="vide">Classement indisponible (connexion ?).</p>'; });
 }
 
+// Admin : fusionner deux noms du classement (le premier est remplacé par le second dans toutes les parties)
+function afficherFusion(liste) {
+  const c = document.getElementById('classFusion'); if (!c) return;
+  if (!currentUser || currentUser.role !== 'admin' || liste.length < 2) { c.innerHTML = ''; return; }
+  const opts = liste.map(p => `<option value="${escapeHtml(p.nom)}">${escapeHtml(aff(p.nom))}${aff(p.nom) !== p.nom ? ' (' + escapeHtml(p.nom) + ')' : ''} · ${p.pts} pts</option>`).join('');
+  c.innerHTML = `<details class="card mt-16 fusion"><summary>🔗 Même joueur sous deux noms ? (admin)</summary>
+    <p class="pf-note mt-8">Choisissez le nom à remplacer, puis le bon nom. Toutes les parties enregistrées sont corrigées et les points sont additionnés.</p>
+    <label class="fusion-l">Nom à remplacer<select id="fusDe" class="fin-search">${opts}</select></label>
+    <label class="fusion-l">Remplacer par<select id="fusVers" class="fin-search">${opts}</select></label>
+    <button class="btn-primary btn-full" onclick="fusionnerJoueurs()">🔗 Fusionner</button></details>`;
+  document.getElementById('fusVers').selectedIndex = 1;
+}
+function fusionnerJoueurs() {
+  if (!db || !currentUser || currentUser.role !== 'admin') return;
+  const de = document.getElementById('fusDe').value, vers = document.getElementById('fusVers').value;
+  if (!de || !vers || cleJoueur(de) === cleJoueur(vers)) { showToast('⚠️ Choisissez deux noms différents'); return; }
+  if (!confirm('Remplacer « ' + aff(de) + ' » par « ' + aff(vers) + ' » dans toutes les parties ?')) return;
+  db.ref('matchs').once('value').then(function(s) {
+    const tout = s.val() || {}, maj = {}; let n = 0;
+    Object.keys(tout).forEach(j => Object.keys(tout[j] || {}).forEach(id => ['eqA', 'eqB'].forEach(cle => {
+      const l = ((tout[j][id] || {})[cle] || {}).joueurs; if (!Array.isArray(l)) return;
+      if (!l.some(x => cleJoueur(x) === cleJoueur(de))) return;
+      const nl = []; l.forEach(x => { const v = cleJoueur(x) === cleJoueur(de) ? vers : x; if (!nl.some(y => cleJoueur(y) === cleJoueur(v))) nl.push(v); });
+      maj['matchs/' + j + '/' + id + '/' + cle + '/joueurs'] = nl; n++;
+    })));
+    if (!n) { showToast('Aucune partie à corriger'); return; }
+    return db.ref().update(maj).then(function() { showToast('🔗 ' + n + ' équipe' + (n > 1 ? 's corrigées' : ' corrigée')); renderClassement(); });
+  }).catch(() => showToast('⚠️ Fusion impossible'));
+}
 function afficherClassement(liste) {
+  afficherFusion(liste);
   const moi = cleJoueur((currentUser.prenom || '') + ' ' + (currentUser.nom || ''));
   if (!liste.length) {
     document.getElementById('classTableau').innerHTML = '<p class="vide">Aucune partie terminée ce mois-ci.<br/>Lancez une partie dans 🔴 Score en direct (depuis le 🎲 Tirage, les noms des joueurs sont ajoutés automatiquement).</p>';

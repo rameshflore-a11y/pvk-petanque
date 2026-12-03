@@ -15,7 +15,7 @@
   <link rel="icon" type="image/png" href="icon-192.png"/>
   <title>Pétanque Vetri Kazhagam</title>
   <link rel="manifest" href="manifest.json"/>
-  <link rel="stylesheet" href="style.css?v=70"/>
+  <link rel="stylesheet" href="style.css?v=72"/>
 </head>
 <body>
 
@@ -648,6 +648,7 @@
           <div class="class-regle">🥇 Victoire = <b>3 pts</b> · Défaite = <b>1 pt</b> · parties terminées du Score en direct</div>
           <div id="classPodium"></div>
           <div id="classTableau"></div>
+          <div id="classFusion"></div>
           <div id="classPrecedent"></div>
         </div>
       </div>
@@ -847,7 +848,7 @@
 })();
 function decouvrirDemo(){ try { sessionStorage.setItem('pvk_demo', '1'); } catch (e) {} location.href = location.pathname + '?demo'; }
 </script>
-<script src="app.js?v=78"></script>
+<script src="app.js?v=80"></script>
 <script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function(){});</script>
 </body>
 </html>
