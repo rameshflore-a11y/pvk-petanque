@@ -1255,3 +1255,13 @@ body.fete-noel .fete-deco span { animation-name:neige; top:-30px; bottom:auto; }
 
 .fusion summary { font-weight:800; font-size:.85rem; cursor:pointer; color:var(--text-muted); }
 .fusion-l { display:block; font-size:.78rem; font-weight:700; color:var(--text-muted); margin-top:6px; }
+
+.sc-chrono { float:right; font-variant-numeric:tabular-nums; font-weight:800; color:var(--text); background:var(--bg); border-radius:999px; padding:1px 10px; }
+.sc-chrono.fini { color:var(--text-muted); }
+
+.caisse-mois { width:100%; border-collapse:collapse; margin-top:10px; font-size:.85rem; background:rgba(255,255,255,.6); border-radius:12px; overflow:hidden; }
+.caisse-mois th { font-size:.7rem; color:#78350F; text-transform:uppercase; letter-spacing:.04em; padding:6px 8px; text-align:right; }
+.caisse-mois th:first-child, .caisse-mois td:first-child { text-align:left; }
+.caisse-mois td { padding:6px 8px; text-align:right; border-top:1px solid rgba(146,64,14,.12); color:#3F2A0C; }
+.caisse-mois td.r { color:#15803D; font-weight:700; } .caisse-mois td.d { color:#B91C1C; font-weight:700; }
+@media (prefers-color-scheme: dark) { .caisse-mois { background:rgba(0,0,0,.25); } .caisse-mois td, .caisse-mois th { color:#FDE68A; } .caisse-mois td.r { color:#4ADE80; } .caisse-mois td.d { color:#FCA5A5; } }

@@ -1902,6 +1902,20 @@ function etatMatch(m) {
 }
 function joueursTxt(eq) { return (eq && Array.isArray(eq.joueurs) && eq.joueurs.length) ? eq.joueurs.map(n => escapeHtml(aff(n))).join(', ') : ''; }
 
+// ⏱️ Chrono : depuis le lancement de la partie ; figé à la dernière mène quand la partie est finie
+function dureeTxt(ms) {
+  const t = Math.max(0, Math.floor(ms / 1000)), h = Math.floor(t / 3600), mn = Math.floor(t % 3600 / 60), sec = t % 60;
+  return h ? h + ' h ' + String(mn).padStart(2, '0') : mn + ':' + String(sec).padStart(2, '0');
+}
+function chronoHtml(m, e) {
+  if (!m.ts || m.ts < 1e12) return '';
+  if (e.fini) { const fin = e.menes.length ? (e.menes[e.menes.length - 1].ts || m.ts) : m.ts; return `<span class="sc-chrono fini">⏱️ ${dureeTxt(fin - m.ts)}</span>`; }
+  return `<span class="sc-chrono" data-debut="${m.ts}">⏱️ ${dureeTxt(Date.now() - m.ts)}</span>`;
+}
+setInterval(function() {
+  if (document.hidden) return;
+  document.querySelectorAll('.sc-chrono[data-debut]').forEach(el => { el.textContent = '⏱️ ' + dureeTxt(Date.now() - +el.dataset.debut); });
+}, 1000);
 function carteMatch(m) {
   const e = etatMatch(m), nA = escapeHtml((m.eqA || {}).nom || 'Équipe 1'), nB = escapeHtml((m.eqB || {}).nom || 'Équipe 2');
   const boutons = eq => e.fini ? '' : `<div class="sc-btns">${[1,2,3,4,5,6].map(p => `<button onclick="marquerPoints('${m.id}','${eq}',${p})">+${p}</button>`).join('')}</div>`;
@@ -1910,7 +1924,7 @@ function carteMatch(m) {
       <div class="sc-pts">${pts}</div>${boutons(eq)}</div>`;
   const wa = `🔴 Score PVK — ${(m.eqA || {}).nom || 'Équipe 1'} ${e.A} – ${e.B} ${(m.eqB || {}).nom || 'Équipe 2'}` + (e.fini ? ` 🏆 Victoire de ${e.gagnant === 'A' ? (m.eqA || {}).nom : (m.eqB || {}).nom} !` : ` (mène ${e.menes.length})`);
   return `<div class="card match-card${e.fini ? ' fini' : ''}">
-    <div class="sc-statut">${e.fini ? '✅ Partie terminée' : `<span class="live-dot"></span> En cours · mène ${e.menes.length + 1} · en ${e.but} points`}</div>
+    <div class="sc-statut">${e.fini ? '✅ Partie terminée' : `<span class="live-dot"></span> En cours · mène ${e.menes.length + 1} · en ${e.but} points`}${chronoHtml(m, e)}</div>
     <div class="sc-duel">${cote('A', nA, e.A, joueursTxt(m.eqA))}<div class="sc-vs">–</div>${cote('B', nB, e.B, joueursTxt(m.eqB))}</div>
     ${e.fini ? `<button class="btn-primary btn-full sc-rejouer" onclick="rejouerPartie('${m.id}')">🔁 Rejouer avec les mêmes équipes</button>`
       : (ajoutOuvert === m.id ? panneauAjoutJoueur(m) : `<button class="btn-outline btn-full sc-ajout-btn" onclick="ouvrirAjoutJoueur('${m.id}')">👥 Ajouter / retirer un joueur</button>`)}
@@ -2701,7 +2715,11 @@ function totauxCaisse() {
   const appli = appliPayeurs.reduce((t, u) => t + paiementsResume(u.paiements).montant, 0);
   const hors = horsAppli.reduce((t, h) => t + (+h.montant || 0), 0);
   const nomsHors = new Set(horsAppli.map(h => String(h.nom || '').trim().toLowerCase()));
-  return { appli: appli, hors: hors, total: Math.round((appli + hors) * 100) / 100, nb: appliPayeurs.length + nbHorsAppliSansCompte() };
+  // Récolté par mois : cotisations cochées (mois payé) + cotisations hors appli (mois de la date saisie)
+  const parMois = {};
+  caisseUsers.forEach(u => MOIS_COTISATION.forEach(m => { if ((u.paiements || {})[m]) parMois[m] = (parMois[m] || 0) + COTISATION_MOIS; }));
+  horsAppli.forEach(h => { const m = String(h.date || '').slice(0, 7); if (/^\d{4}-\d{2}$/.test(m)) parMois[m] = Math.round(((parMois[m] || 0) + (+h.montant || 0)) * 100) / 100; });
+  return { appli: appli, hors: hors, total: Math.round((appli + hors) * 100) / 100, nb: appliPayeurs.length + nbHorsAppliSansCompte(), parMois: parMois };
 }
 function afficherHorsAppli() {
   const t = totauxCaisse();
@@ -2735,7 +2753,7 @@ function lireNbHorsAppli() {
 }
 function publierCaisse(t) {
   if (!db || !currentUser || currentUser.role !== 'admin') return;
-  db.ref('config/caisse').update({ encaisse: t.total, nb: t.nb, horsAppliNb: nbHorsAppliSansCompte(), maj: Date.now() }).catch(function(){});
+  db.ref('config/caisse').update({ encaisse: t.total, nb: t.nb, horsAppliNb: nbHorsAppliSansCompte(), parMois: t.parMois || null, maj: Date.now() }).catch(function(){});
   nbHorsAppli = nbHorsAppliSansCompte();
 }
 function adminAjouterHorsAppli() {
@@ -2777,6 +2795,14 @@ function renderCaisseMembres() {
         <div><span>${fmtEuro(depense)} €</span>dépensés</div>
         <div class="reste${reste < 0 ? ' neg' : ''}"><span>${fmtEuro(reste)} €</span>restant</div>`;
       document.getElementById('caisseDetail').textContent = (c.nb ? c.nb + ' cotisant' + (c.nb > 1 ? 's' : '') + ' · ' : '') + (c.maj ? 'mis à jour le ' + new Date(c.maj).toLocaleDateString('fr-FR') : '');
+      // Détail par mois
+      const rec = c.parMois || {}, dep = {};
+      list.forEach(m => { const k = String(m.date || '').slice(0, 7); if (/^\d{4}-\d{2}$/.test(k)) dep[k] = Math.round(((dep[k] || 0) + (+m.prix || 0)) * 100) / 100; });
+      const mois = Array.from(new Set(Object.keys(rec).concat(Object.keys(dep)))).filter(k => (rec[k] || 0) || (dep[k] || 0)).sort().reverse();
+      const pm = document.getElementById('caisseParMois');
+      if (pm) pm.innerHTML = mois.length ? `<table class="caisse-mois"><thead><tr><th>Mois</th><th>Récolté</th><th>Dépensé</th></tr></thead><tbody>` +
+        mois.map(k => `<tr><td>${nomMois(k)}</td><td class="r">${rec[k] ? '+' + fmtEuro(rec[k]) + ' €' : '—'}</td><td class="d">${dep[k] ? '−' + fmtEuro(dep[k]) + ' €' : '—'}</td></tr>`).join('') +
+        `</tbody></table>` : '';
       carte.classList.remove('hidden');
     }
     if (list.length || isAdmin) { sect.classList.remove('hidden'); afficherMateriel(list, isAdmin); }

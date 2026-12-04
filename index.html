@@ -15,7 +15,7 @@
   <link rel="icon" type="image/png" href="icon-192.png"/>
   <title>Pétanque Vetri Kazhagam</title>
   <link rel="manifest" href="manifest.json"/>
-  <link rel="stylesheet" href="style.css?v=72"/>
+  <link rel="stylesheet" href="style.css?v=74"/>
 </head>
 <body>
 
@@ -238,6 +238,7 @@
           <div class="section-title mb-8">💰 Les comptes du club</div>
           <div class="mat-resume" id="matCaisse"></div>
           <div class="caisse-detail" id="caisseDetail"></div>
+          <div id="caisseParMois"></div>
           <p class="caisse-note">Cotisations des membres, pour le matériel et la vie du club.</p>
         </div>
         <div id="materielSection" class="mb-12 hidden">
@@ -848,7 +849,7 @@
 })();
 function decouvrirDemo(){ try { sessionStorage.setItem('pvk_demo', '1'); } catch (e) {} location.href = location.pathname + '?demo'; }
 </script>
-<script src="app.js?v=80"></script>
+<script src="app.js?v=82"></script>
 <script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function(){});</script>
 </body>
 </html>
