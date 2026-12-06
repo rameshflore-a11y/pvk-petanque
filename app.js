@@ -2299,7 +2299,7 @@ function chargerOrInde(cb) {
   if (!db) { cb(null); return; }
   db.ref('config/orInde').once('value').then(s => majOrInde(s.val())).then(v => cb(v && v.g24 ? v : null)).catch(() => cb(null));
 }
-// Prix officiel de l'or en Inde (IBJA) : une tâche GitHub l'enregistre 2 fois par jour dans or-inde.json (dépôt pvk-petanque)
+// Prix de l'or chez les bijoutiers de Chennai (page publique Angel One) : une tâche GitHub l'enregistre 3 fois par jour dans or-inde.json
 const OR_INDE_URL = 'https://raw.githubusercontent.com/rameshflore-a11y/pvk-petanque/main/or-inde.json';
 function chargerOrIBJA(cb) {
   fetch(OR_INDE_URL + '?t=' + Math.floor(Date.now() / 600000)).then(r => { if (!r.ok) throw 0; return r.json(); })
@@ -2321,9 +2321,9 @@ function renderOr() {
         <tr><td><b>22 carats</b><br><small>le gramme</small></td><td>${e(eur * k22)}</td><td>${i(ind && +ind.g22)}</td></tr>
         <tr class="or-pavan"><td><b>1 சவரன்</b><br><small>8 g · 22 carats</small></td><td>${eur ? fmtNombre(eur * k22 * 8, 0) + ' €' : '—'}</td><td>${i(ind && +ind.g22 * 8)}</td></tr>
       </table>
-      <p class="pf-note">🇫🇷 Cours mondial de l'or. ${ind ? '🇮🇳 <b>Prix officiel IBJA</b> du ' + escapeHtml(ind.date || '') + (ind.session ? ' (' + escapeHtml(ind.session) + ')' : '') + '.' : '🇮🇳 Prix indien indisponible pour le moment.'} Hors GST et hors façon.</p>
-      <a class="btn-outline btn-full or-inde" href="https://www.angelone.in/gold-rates-today/gold-rate-in-chennai" target="_blank" rel="noopener">🇮🇳 Prix chez les bijoutiers de Chennai →</a>`;
-    if (o && o.maj) { const dd = new Date(o.maj); if (!isNaN(dd)) document.getElementById('orSource').textContent = '🇫🇷 Cours international (spot) du ' + dd.toLocaleDateString('fr-FR') + ' à ' + dd.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) + ' · XAUS · 🇮🇳 IBJA'; }
+      <p class="pf-note">🇫🇷 Cours mondial de l'or. ${ind ? '🇮🇳 <b>' + (/angel/i.test(ind.source || '') ? 'Prix des bijoutiers de Chennai' : 'Prix officiel IBJA') + '</b>' + (ind.date ? ' du ' + escapeHtml(ind.date) : '') + '.' : '🇮🇳 Prix indien indisponible pour le moment.'} Hors GST (3 %) et hors façon.</p>
+      <a class="btn-outline btn-full or-inde" href="https://www.angelone.in/gold-rates-today/gold-rate-in-chennai" target="_blank" rel="noopener">🇮🇳 Voir le détail à Chennai (Angel One) →</a>`;
+    if (o && o.maj) { const dd = new Date(o.maj); if (!isNaN(dd)) document.getElementById('orSource').textContent = '🇫🇷 Cours international (spot) du ' + dd.toLocaleDateString('fr-FR') + ' à ' + dd.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) + ' · XAUS · 🇮🇳 Angel One'; }
   });
 }
 
