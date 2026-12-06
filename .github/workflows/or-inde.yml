@@ -1,0 +1,45 @@
+name: Prix de l'or en Inde (IBJA)
+
+on:
+  schedule:
+    - cron: '45 7 * * 1-6'    # vers 13h15 en Inde : prix du matin
+    - cron: '45 12 * * 1-6'   # vers 18h15 en Inde : prix de l'après-midi
+  workflow_dispatch:          # bouton « Run workflow » pour lancer à la main
+
+permissions:
+  contents: write
+
+jobs:
+  mise-a-jour:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Lire le prix IBJA
+        run: |
+          curl -sf --retry 3 https://ibja-api.vercel.app/history -o /tmp/ibja.json
+          python3 - <<'PY'
+          import json, datetime
+          h = json.load(open('/tmp/ibja.json'))
+          def cle(x): d, m, y = x['date'].split('/'); return (y, m, d)
+          choix = []
+          for session, nom in (('am', 'matin'), ('pm', 'après-midi')):
+              for x in h.get(session) or []:
+                  if x.get('gold_999') and x.get('gold_916'):
+                      choix.append((cle(x), session == 'pm', nom, x))
+          if not choix:
+              raise SystemExit('Aucun prix IBJA')
+          _, _, nom, x = max(choix, key=lambda c: (c[0], c[1]))
+          out = {'source': 'IBJA', 'date': x['date'], 'session': nom,
+                 'g24': round(int(x['gold_999']) / 10, 2), 'g22': round(int(x['gold_916']) / 10, 2),
+                 'maj': datetime.datetime.utcnow().isoformat() + 'Z'}
+          json.dump(out, open('or-inde.json', 'w'), ensure_ascii=False, indent=1)
+          print(out)
+          PY
+      - name: Enregistrer s'il a changé
+        run: |
+          git config user.name "pvk-bot"
+          git config user.email "pvk-bot@users.noreply.github.com"
+          git add or-inde.json
+          git diff --cached --quiet -- or-inde.json && echo "Pas de changement" && exit 0
+          git commit -m "Prix de l'or IBJA"
+          git push
