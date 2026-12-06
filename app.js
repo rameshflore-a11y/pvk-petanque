@@ -2267,21 +2267,55 @@ function chargerOr(callback) {
     })
     .catch(() => callback(null));
 }
+// Prix de l'or à Chennai : l'appli de l'admin interroge MetalpriceAPI au plus toutes les 12 h (offre gratuite : 100 requêtes/mois)
+// et publie le résultat dans config/orInde ; les membres lisent seulement ce résultat.
+const METALPRICE_CLE = '6a9fa5fc4b5cc97bf79594667dc49d7c';
+const ONCE_TROY = 31.1034768;
+function lireRatesChennai(j) {
+  const r = (j && j.rates) || {};
+  if (r['INRXAU-CHEN']) return +r['INRXAU-CHEN'];
+  if (j && j.base === 'INR' && r['XAU-CHEN']) return 1 / +r['XAU-CHEN'];
+  if (r['USDXAU-CHEN'] && r.INR) return +r['USDXAU-CHEN'] * +r.INR;
+  if (r['XAU-CHEN'] && r.INR) return (1 / +r['XAU-CHEN']) * +r.INR;   // base USD
+  return 0;
+}
+function majOrInde(existant) {
+  if (!db || !currentUser || currentUser.role !== 'admin') return Promise.resolve(existant);
+  if (existant && existant.g24 && Date.now() - (existant.maj || 0) < 12 * 3600 * 1000) return Promise.resolve(existant);
+  if (existant && existant.erreurTs && Date.now() - existant.erreurTs < 12 * 3600 * 1000) return Promise.resolve(existant);   // pas de nouvel essai avant 12 h
+  const url = b => 'https://api.metalpriceapi.com/v1/latest?api_key=' + METALPRICE_CLE + '&base=' + b + '&currencies=' + (b === 'INR' ? 'XAU-CHEN,XAU' : 'INR,XAU-CHEN,XAU');
+  const essai = b => fetch(url(b)).then(r => r.json()).then(j => { const oz = lireRatesChennai(j); if (!oz) throw new Error((j && j.error && (j.error.info || j.error.message || j.error.code)) || 'XAU-CHEN absent'); return { oz: oz, j: j }; });
+  return essai('INR').catch(() => essai('USD')).then(function(x) {
+    const v = { g24: Math.round(x.oz / ONCE_TROY * 100) / 100, maj: Date.now(), ts: (x.j.timestamp || 0) * 1000 };
+    return db.ref('config/orInde').set(v).then(() => v);
+  }).catch(function(e) {
+    console.warn('or Chennai :', e.message);
+    db.ref('config/orInde').update({ erreur: String(e.message || e).slice(0, 200), erreurTs: Date.now() }).catch(function(){});
+    return existant;
+  });
+}
+function chargerOrInde(cb) {
+  if (!db) { cb(null); return; }
+  db.ref('config/orInde').once('value').then(s => majOrInde(s.val())).then(v => cb(v && v.g24 ? v : null)).catch(() => cb(null));
+}
 function renderOr() {
   const c = document.getElementById('orContenu');
   if (!c) return;
   c.innerHTML = '<p class="vide">⏳ Chargement du cours…</p>';
-  chargerOr(function(o) {
-    if (!o) { c.innerHTML = '<p class="vide">Cours indisponible pour le moment.</p>'; return; }
+  Promise.all([new Promise(r => chargerOr(r)), new Promise(r => chargerOrInde(r))]).then(function(res) {
+    const o = res[0], ind = res[1];
+    if (!o && !ind) { c.innerHTML = '<p class="vide">Cours indisponible pour le moment.</p>'; return; }
     const k22 = 22 / 24;
+    const eur = o ? o.eur : 0, inr = ind ? ind.g24 : (o ? o.inr : 0);
+    const e = v => eur ? fmtNombre(v, v > 100 ? 0 : 2) + ' €' : '—', i = v => inr ? fmtNombre(v, 0) + ' ₹' : '—';
     c.innerHTML = `<table class="or-table">
         <tr><th></th><th>🇫🇷 France</th><th>🇮🇳 Inde</th></tr>
-        <tr><td><b>24 carats</b><br><small>le gramme</small></td><td>${fmtNombre(o.eur, 2)} €</td><td>${fmtNombre(o.inr, 0)} ₹</td></tr>
-        <tr><td><b>22 carats</b><br><small>le gramme</small></td><td>${fmtNombre(o.eur * k22, 2)} €</td><td>${fmtNombre(o.inr * k22, 0)} ₹</td></tr>
-        <tr class="or-pavan"><td><b>1 சவரன்</b><br><small>8 g · 22 carats</small></td><td>${fmtNombre(o.eur * k22 * 8, 0)} €</td><td>${fmtNombre(o.inr * k22 * 8, 0)} ₹</td></tr>
+        <tr><td><b>24 carats</b><br><small>le gramme</small></td><td>${eur ? fmtNombre(eur, 2) + ' €' : '—'}</td><td>${i(inr)}</td></tr>
+        <tr><td><b>22 carats</b><br><small>le gramme</small></td><td>${eur ? fmtNombre(eur * k22, 2) + ' €' : '—'}</td><td>${i(inr * k22)}</td></tr>
+        <tr class="or-pavan"><td><b>1 சவரன்</b><br><small>8 g · 22 carats</small></td><td>${e(eur * k22 * 8)}</td><td>${i(inr * k22 * 8)}</td></tr>
       </table>
-      <p class="pf-note">Prix de l'or pur sur le marché mondial. En bijouterie, il faut ajouter la façon ; en Inde, les droits de douane et la GST de 3 % rendent le prix un peu plus élevé.</p>`;
-    if (o.maj) { const d = new Date(o.maj); if (!isNaN(d)) document.getElementById('orSource').textContent = 'Cours international (spot) du ' + d.toLocaleDateString('fr-FR') + ' à ' + d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) + ' · XAUS'; }
+      <p class="pf-note">${ind ? '🇮🇳 Inde : <b>prix de l\'or à Chennai</b> en roupies (MetalpriceAPI), mis à jour le ' + new Date(ind.maj).toLocaleDateString('fr-FR') + ', hors GST de 3 % et hors façon.' : 'Prix de l\'or pur sur le marché mondial ; en Inde, les droits de douane et la GST de 3 % rendent le prix un peu plus élevé.'} 🇫🇷 France : cours mondial, hors façon.</p>`;
+    if (o && o.maj) { const d = new Date(o.maj); if (!isNaN(d)) document.getElementById('orSource').textContent = 'Cours international (spot) du ' + d.toLocaleDateString('fr-FR') + ' à ' + d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) + ' · XAUS'; }
   });
 }
 
