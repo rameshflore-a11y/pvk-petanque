@@ -1,10 +1,11 @@
-name: Prix de l'or en Inde (IBJA)
+name: Prix de l'or à Chennai
 
 on:
   schedule:
-    - cron: '45 7 * * 1-6'    # vers 13h15 en Inde : prix du matin
-    - cron: '45 12 * * 1-6'   # vers 18h15 en Inde : prix de l'après-midi
-  workflow_dispatch:          # bouton « Run workflow » pour lancer à la main
+    - cron: '30 3 * * *'    # vers 9h en Inde
+    - cron: '30 7 * * *'    # vers 13h en Inde
+    - cron: '30 11 * * *'   # vers 17h en Inde
+  workflow_dispatch:        # bouton « Run workflow » pour lancer à la main
 
 permissions:
   contents: write
@@ -14,24 +15,34 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Lire le prix IBJA
+      - name: Lire le prix des bijoutiers de Chennai (Angel One)
         run: |
-          curl -sf --retry 3 https://ibja-api.vercel.app/history -o /tmp/ibja.json
+          curl -sfL --retry 3 -A "Mozilla/5.0 (PVK club app)" https://www.angelone.in/gold-rates-today/gold-rate-in-chennai -o /tmp/page.html
           python3 - <<'PY'
-          import json, datetime
-          h = json.load(open('/tmp/ibja.json'))
-          def cle(x): d, m, y = x['date'].split('/'); return (y, m, d)
-          choix = []
-          for session, nom in (('am', 'matin'), ('pm', 'après-midi')):
-              for x in h.get(session) or []:
-                  if x.get('gold_999') and x.get('gold_916'):
-                      choix.append((cle(x), session == 'pm', nom, x))
-          if not choix:
-              raise SystemExit('Aucun prix IBJA')
-          _, _, nom, x = max(choix, key=lambda c: (c[0], c[1]))
-          out = {'source': 'IBJA', 'date': x['date'], 'session': nom,
-                 'g24': round(int(x['gold_999']) / 10, 2), 'g22': round(int(x['gold_916']) / 10, 2),
-                 'maj': datetime.datetime.utcnow().isoformat() + 'Z'}
+          import json, re, datetime, html
+          t = html.unescape(open('/tmp/page.html', encoding='utf-8', errors='ignore').read())
+          t = re.sub(r'<[^>]+>', ' ', t)
+          t = re.sub(r'\s+', ' ', t)
+          n = lambda s: float(s.replace(',', ''))
+          m24 = re.search(r'₹\s*([\d,]+(?:\.\d+)?)\s*per gram for 24 karat', t)
+          m22 = re.search(r'₹\s*([\d,]+(?:\.\d+)?)\s*per gram for 22 karat', t)
+          md = re.search(r'Gold Rate Today In Chennai \((\d{1,2})(?:st|nd|rd|th)? (\w{3})\w* (\d{4})\)', t)
+          if not (m24 and m22):
+              raise SystemExit('Prix introuvable sur la page Angel One')
+          g24, g22 = n(m24.group(1)), n(m22.group(1))
+          if not (3000 < g22 < g24 < 60000):
+              raise SystemExit('Prix incohérents : %s / %s' % (g24, g22))
+          date = ''
+          if md:
+              mois = ['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'].index(md.group(2).lower()[:3]) + 1
+              date = '%02d/%02d/%s' % (int(md.group(1)), mois, md.group(3))
+          out = {'source': 'Angel One · bijoutiers de Chennai', 'date': date, 'g24': g24, 'g22': g22,
+                 'maj': datetime.datetime.now(datetime.timezone.utc).isoformat()}
+          old = {}
+          try: old = json.load(open('or-inde.json'))
+          except Exception: pass
+          if all(old.get(k) == out[k] for k in ('source', 'date', 'g24', 'g22')):
+              print('Pas de changement'); raise SystemExit(0)
           json.dump(out, open('or-inde.json', 'w'), ensure_ascii=False, indent=1)
           print(out)
           PY
@@ -41,5 +52,5 @@ jobs:
           git config user.email "pvk-bot@users.noreply.github.com"
           git add or-inde.json
           git diff --cached --quiet -- or-inde.json && echo "Pas de changement" && exit 0
-          git commit -m "Prix de l'or IBJA"
+          git commit -m "Prix de l'or à Chennai"
           git push
