@@ -2271,6 +2271,7 @@ function chargerOr(callback) {
 // et publie le résultat dans config/orInde ; les membres lisent seulement ce résultat.
 const METALPRICE_CLE = '6a9fa5fc4b5cc97bf79594667dc49d7c';
 const ONCE_TROY = 31.1034768;
+const DROITS_OR_INDE = 0.15;   // droits de douane indiens sur l'or depuis mai 2026 (BCD + AIDC), hors GST
 function lireRatesChennai(j) {
   const r = (j && j.rates) || {};
   if (r['INRXAU-CHEN']) return +r['INRXAU-CHEN'];
@@ -2298,24 +2299,31 @@ function chargerOrInde(cb) {
   if (!db) { cb(null); return; }
   db.ref('config/orInde').once('value').then(s => majOrInde(s.val())).then(v => cb(v && v.g24 ? v : null)).catch(() => cb(null));
 }
+// Prix officiel de l'or en Inde (IBJA) : une tâche GitHub l'enregistre 2 fois par jour dans or-inde.json (dépôt pvk-petanque)
+const OR_INDE_URL = 'https://raw.githubusercontent.com/rameshflore-a11y/pvk-petanque/main/or-inde.json';
+function chargerOrIBJA(cb) {
+  fetch(OR_INDE_URL + '?t=' + Math.floor(Date.now() / 600000)).then(r => { if (!r.ok) throw 0; return r.json(); })
+    .then(j => cb(j && +j.g24 && +j.g22 ? j : null)).catch(() => cb(null));
+}
 function renderOr() {
   const c = document.getElementById('orContenu');
   if (!c) return;
   c.innerHTML = '<p class="vide">⏳ Chargement du cours…</p>';
-  Promise.all([new Promise(r => chargerOr(r)), new Promise(r => chargerOrInde(r))]).then(function(res) {
+  Promise.all([new Promise(r => chargerOr(r)), new Promise(r => chargerOrIBJA(r))]).then(function(res) {
     const o = res[0], ind = res[1];
     if (!o && !ind) { c.innerHTML = '<p class="vide">Cours indisponible pour le moment.</p>'; return; }
-    const k22 = 22 / 24;
-    const eur = o ? o.eur : 0, inr = ind ? ind.g24 : (o ? o.inr : 0);
-    const e = v => eur ? fmtNombre(v, v > 100 ? 0 : 2) + ' €' : '—', i = v => inr ? fmtNombre(v, 0) + ' ₹' : '—';
+    const k22 = 22 / 24, eur = o ? o.eur : 0;
+    const e = v => eur ? fmtNombre(v, v >= 1000 ? 0 : 2) + ' €' : '—';
+    const i = v => ind ? fmtNombre(v, 0) + ' ₹' : '—';
     c.innerHTML = `<table class="or-table">
         <tr><th></th><th>🇫🇷 France</th><th>🇮🇳 Inde</th></tr>
-        <tr><td><b>24 carats</b><br><small>le gramme</small></td><td>${eur ? fmtNombre(eur, 2) + ' €' : '—'}</td><td>${i(inr)}</td></tr>
-        <tr><td><b>22 carats</b><br><small>le gramme</small></td><td>${eur ? fmtNombre(eur * k22, 2) + ' €' : '—'}</td><td>${i(inr * k22)}</td></tr>
-        <tr class="or-pavan"><td><b>1 சவரன்</b><br><small>8 g · 22 carats</small></td><td>${e(eur * k22 * 8)}</td><td>${i(inr * k22 * 8)}</td></tr>
+        <tr><td><b>24 carats</b><br><small>le gramme</small></td><td>${e(eur)}</td><td>${i(ind && +ind.g24)}</td></tr>
+        <tr><td><b>22 carats</b><br><small>le gramme</small></td><td>${e(eur * k22)}</td><td>${i(ind && +ind.g22)}</td></tr>
+        <tr class="or-pavan"><td><b>1 சவரன்</b><br><small>8 g · 22 carats</small></td><td>${eur ? fmtNombre(eur * k22 * 8, 0) + ' €' : '—'}</td><td>${i(ind && +ind.g22 * 8)}</td></tr>
       </table>
-      <p class="pf-note">${ind ? '🇮🇳 Inde : <b>prix de l\'or à Chennai</b> en roupies (MetalpriceAPI), mis à jour le ' + new Date(ind.maj).toLocaleDateString('fr-FR') + ', hors GST de 3 % et hors façon.' : 'Prix de l\'or pur sur le marché mondial ; en Inde, les droits de douane et la GST de 3 % rendent le prix un peu plus élevé.'} 🇫🇷 France : cours mondial, hors façon.</p>`;
-    if (o && o.maj) { const d = new Date(o.maj); if (!isNaN(d)) document.getElementById('orSource').textContent = 'Cours international (spot) du ' + d.toLocaleDateString('fr-FR') + ' à ' + d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) + ' · XAUS'; }
+      <p class="pf-note">🇫🇷 Cours mondial de l'or. ${ind ? '🇮🇳 <b>Prix officiel IBJA</b> du ' + escapeHtml(ind.date || '') + (ind.session ? ' (' + escapeHtml(ind.session) + ')' : '') + '.' : '🇮🇳 Prix indien indisponible pour le moment.'} Hors GST et hors façon.</p>
+      <a class="btn-outline btn-full or-inde" href="https://www.angelone.in/gold-rates-today/gold-rate-in-chennai" target="_blank" rel="noopener">🇮🇳 Prix chez les bijoutiers de Chennai →</a>`;
+    if (o && o.maj) { const dd = new Date(o.maj); if (!isNaN(dd)) document.getElementById('orSource').textContent = '🇫🇷 Cours international (spot) du ' + dd.toLocaleDateString('fr-FR') + ' à ' + dd.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) + ' · XAUS · 🇮🇳 IBJA'; }
   });
 }
 
